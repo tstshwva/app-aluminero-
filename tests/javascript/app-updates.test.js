@@ -18,6 +18,11 @@ async function setup(options = {}) {
     ...options.network,
   };
   const native = { ...options.native };
+  const stored = new Map(
+    options.expected
+      ? [["aluformix.update.expected", JSON.stringify(options.expected)]]
+      : [],
+  );
   const updates = {
     isEnabled: true,
     updateId: "installed-version",
@@ -56,6 +61,11 @@ async function setup(options = {}) {
       },
     },
     Updates: updates,
+    SecureStore: {
+      getItemAsync: async (key) => stored.get(key) ?? null,
+      setItemAsync: async (key, value) => stored.set(key, value),
+      deleteItemAsync: async (key) => stored.delete(key),
+    },
     Network: {
       NetworkStateType: { WIFI: "WIFI" },
       getNetworkStateAsync: async () => network,
@@ -68,7 +78,7 @@ async function setup(options = {}) {
   let source = await readFile("packages/mobile/src/useAppUpdates.js", "utf8");
   source = source.replace(/import[^;]+;/g, "");
   source =
-    "const {canAttemptNetwork,useEffect,useState,useRef,Alert,AppState,Updates,Network}=globalThis.__updateTest;\n" +
+    "const {canAttemptNetwork,useEffect,useState,useRef,Alert,AppState,Updates,Network,SecureStore}=globalThis.__updateTest;\n" +
     source;
   const mod = await import(
     "data:text/javascript;base64," +
@@ -78,6 +88,7 @@ async function setup(options = {}) {
   await new Promise((resolve) => setImmediate(resolve));
   return {
     alerts,
+    stored,
     native,
     network,
     controls,
@@ -209,4 +220,67 @@ test("Cierre durante una descarga no muestra diálogos ni reinicia después", as
   await first;
   assert.equal(s.alerts.length, 1);
   assert.equal(s.reloads(), 0);
+});
+
+test("Aplicar guarda el identificador que debe arrancar, no declara éxito antes del reinicio", async () => {
+  const s = await setup();
+  await press(s, "Descargar");
+  await press(s, "Aplicar ahora", 1);
+  assert.equal(
+    JSON.parse(s.stored.get("aluformix.update.expected")).targetId,
+    "new-version",
+  );
+  assert.equal(s.status().phase, "applying");
+  s.cleanup();
+});
+
+test("Solo confirma la actualización cuando arranca el identificador descargado", async () => {
+  const s = await setup({
+    expected: { targetId: "installed-version", fromId: "old-version" },
+  });
+  assert.equal(s.status().phase, "current");
+  assert.match(s.status().message, /Actualización aplicada/);
+  assert.equal(s.stored.has("aluformix.update.expected"), false);
+  assert.equal(s.alerts.length, 0);
+  s.cleanup();
+});
+
+test("Detecta volver a la versión anterior en lugar de fingir una actualización aplicada", async () => {
+  const s = await setup({
+    expected: { targetId: "new-version", fromId: "installed-version" },
+  });
+  assert.equal(s.status().phase, "error");
+  assert.match(s.status().message, /no se confirmó/);
+  assert.equal(s.alerts.length, 0);
+  await s.controls.check();
+  assert.equal(s.alerts[0][0], "Actualización disponible");
+  s.cleanup();
+});
+
+test("No ofrece una descarga que ya está ejecutándose aunque el servicio la marque disponible", async () => {
+  const s = await setup({
+    updates: {
+      checkForUpdateAsync: async () => ({
+        isAvailable: true,
+        manifest: { id: "installed-version" },
+      }),
+    },
+  });
+  await s.controls.check();
+  assert.equal(s.status().phase, "current");
+  assert.equal(s.alerts.length, 0);
+  assert.equal(s.downloads(), 0);
+  s.cleanup();
+});
+
+test("Recibir el paquete instalado no habilita un ciclo de reinicios", async () => {
+  const s = await setup({
+    fetch: async () => ({ isNew: true, manifest: { id: "installed-version" } }),
+  });
+  await press(s, "Descargar");
+  assert.equal(s.status().phase, "current");
+  assert.equal(s.alerts.length, 1);
+  await s.controls.apply();
+  assert.equal(s.reloads(), 0);
+  s.cleanup();
 });

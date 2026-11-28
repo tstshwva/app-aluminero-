@@ -12,6 +12,7 @@ export function UpdateStatus({ update }) {
         <Text style={styles.version}>
           Revisión {update.revision}
           {update.updateId ? ` · ${update.updateId}` : ""}
+          {update.runtime ? ` · Android ${update.runtime}` : ""}
         </Text>
         {!busy && (
           <Pressable

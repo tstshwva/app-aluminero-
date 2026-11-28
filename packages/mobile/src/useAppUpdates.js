@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, AppState } from "react-native";
 import * as Updates from "expo-updates";
 import * as Network from "expo-network";
+import * as SecureStore from "expo-secure-store";
 import { canAttemptNetwork } from "./networkState";
 
-export const appRevision = "28 nov · 1";
+export const appRevision = "28 nov · 2";
+const appliedKey = "aluformix.update.expected";
 
 export function useAppUpdates() {
   const native = Updates.useUpdates();
@@ -18,12 +20,22 @@ export function useAppUpdates() {
       checking = false,
       downloading = false,
       applying = false;
+    let restartTimer;
+    let targetId = latest.current.downloadedUpdate?.updateId;
     let prompting = false,
       lastCheck = 0,
       pending = false;
     const show = (value) => {
       if (active) setStatus(value);
     };
+    const alreadyRunning = (result) =>
+      !result?.isRollBackToEmbedded &&
+      !!result?.manifest?.id &&
+      result.manifest.id === Updates.updateId;
+    const nativePending = () =>
+      latest.current.isUpdatePending &&
+      (!latest.current.downloadedUpdate?.updateId ||
+        latest.current.downloadedUpdate.updateId !== Updates.updateId);
     const ready = () => {
       pending = true;
       show({
@@ -33,12 +45,7 @@ export function useAppUpdates() {
       });
     };
     async function apply() {
-      if (
-        !active ||
-        applying ||
-        downloading ||
-        !(pending || latest.current.isUpdatePending)
-      )
+      if (!active || applying || downloading || !(pending || nativePending()))
         return;
       applying = true;
       show({
@@ -46,8 +53,29 @@ export function useAppUpdates() {
         message: "Reiniciando para aplicar la actualización…",
       });
       try {
+        targetId ||= latest.current.downloadedUpdate?.updateId;
+        if (targetId)
+          await SecureStore.setItemAsync(
+            appliedKey,
+            JSON.stringify({
+              targetId,
+              fromId: Updates.updateId ?? null,
+            }),
+          );
+        // reloadAsync se resuelve antes del reinicio nativo, no después de él.
+        restartTimer = setTimeout(() => {
+          if (!active) return;
+          applying = false;
+          show({
+            phase: "ready",
+            message:
+              "El reinicio no terminó. Cierra completamente la app y ábrela para aplicar la descarga. No borres sus datos.",
+          });
+        }, 15000);
+        restartTimer?.unref?.();
         await Updates.reloadAsync();
       } catch {
+        clearTimeout(restartTimer);
         applying = false;
         show({
           phase: "ready",
@@ -78,12 +106,22 @@ export function useAppUpdates() {
         });
         const result = await Updates.fetchUpdateAsync();
         if (!active) return;
+        if (alreadyRunning(result)) {
+          pending = false;
+          show({
+            phase: "current",
+            message: `Esta instalación ya usa la revisión ${appRevision}. No hace falta reiniciarla.`,
+          });
+          return;
+        }
         // Una promesa resuelta no garantiza una descarga nueva.
         if (
           result?.isNew === true ||
           result?.isRollBackToEmbedded === true ||
-          latest.current.isUpdatePending
+          nativePending()
         ) {
+          targetId =
+            result?.manifest?.id ?? latest.current.downloadedUpdate?.updateId;
           ready();
           Alert.alert(
             "Actualización descargada",
@@ -115,7 +153,7 @@ export function useAppUpdates() {
     }
     async function check(manual = false) {
       if (!active || checking || prompting || downloading || applying) return;
-      if (pending || latest.current.isUpdatePending) {
+      if (pending || nativePending()) {
         ready();
         return;
       }
@@ -136,7 +174,10 @@ export function useAppUpdates() {
         const result = await Updates.checkForUpdateAsync();
         lastCheck = Date.now();
         if (!active) return;
-        if (!result.isAvailable && !result.isRollBackToEmbedded) {
+        if (
+          alreadyRunning(result) ||
+          (!result.isAvailable && !result.isRollBackToEmbedded)
+        ) {
           if (manual)
             show({
               phase: "current",
@@ -187,13 +228,41 @@ export function useAppUpdates() {
       }
     }
     actions.current = { check: () => check(true), apply };
-    if (Updates.isEmergencyLaunch)
-      show({
-        phase: "error",
-        message:
-          "La última actualización no pudo arrancar. Se abrió una versión de respaldo; busca una actualización o instala el APK más reciente sin borrar tus datos.",
-      });
-    else void check();
+    async function restore() {
+      let expected;
+      try {
+        const value = await SecureStore.getItemAsync(appliedKey);
+        if (value) {
+          expected = JSON.parse(value);
+          await SecureStore.deleteItemAsync(appliedKey);
+        }
+      } catch {}
+      if (!active) return;
+      if (expected?.targetId && !Updates.isEmergencyLaunch) {
+        if (expected.targetId === Updates.updateId) {
+          lastCheck = Date.now();
+          show({
+            phase: "current",
+            message: `Actualización aplicada. Estás usando la revisión ${appRevision}.`,
+          });
+        } else {
+          show({
+            phase: "error",
+            message:
+              "La app volvió a abrir una versión distinta de la descargada. La actualización no se confirmó. Pulsa Reintentar; tu sesión y pedidos siguen guardados.",
+          });
+        }
+        return;
+      }
+      if (Updates.isEmergencyLaunch)
+        show({
+          phase: "error",
+          message:
+            "La última actualización no pudo arrancar. Se abrió una versión de respaldo; busca una actualización o instala el APK más reciente sin borrar tus datos.",
+        });
+      else await check();
+    }
+    void restore();
     const app = AppState.addEventListener("change", (state) => {
       if (state === "active") void check();
     });
@@ -202,23 +271,36 @@ export function useAppUpdates() {
     });
     return () => {
       active = false;
+      clearTimeout(restartTimer);
       actions.current = {};
       app.remove();
       network.remove();
     };
   }, []);
   useEffect(() => {
-    if (native.isUpdatePending && !native.isRestarting)
+    if (
+      native.isUpdatePending &&
+      (!native.downloadedUpdate?.updateId ||
+        native.downloadedUpdate.updateId !== Updates.updateId) &&
+      !native.isRestarting &&
+      status.phase !== "applying"
+    )
       setStatus({
         phase: "ready",
         message: "Actualización descargada y pendiente de aplicar.",
       });
-  }, [native.isUpdatePending, native.isRestarting]);
+  }, [
+    native.isUpdatePending,
+    native.downloadedUpdate?.updateId,
+    native.isRestarting,
+    status.phase,
+  ]);
   return {
     ...status,
     enabled: Updates.isEnabled,
     revision: appRevision,
     updateId: Updates.updateId?.slice(0, 8),
+    runtime: Updates.runtimeVersion?.slice(0, 8),
     progress:
       native.isDownloading && Number.isFinite(native.downloadProgress)
         ? Math.round(native.downloadProgress * 100)
