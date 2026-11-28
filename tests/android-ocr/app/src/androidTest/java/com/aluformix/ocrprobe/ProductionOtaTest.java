@@ -10,6 +10,7 @@ import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import java.util.regex.Pattern;
 import static org.junit.Assert.*;
 
 /** Instala el APK firmado existente y comprueba la OTA real; no crea cuentas. */
@@ -27,10 +28,10 @@ public class ProductionOtaTest {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         InstrumentationRegistry.getInstrumentation().getTargetContext().startActivity(intent);
         assertTrue("El APK debe abrir login",device.wait(Until.hasObject(By.text("Inicia sesión")),60000));
-        UiObject2 download=device.wait(Until.findObject(By.text("Descargar")),60000);
+        UiObject2 download=device.wait(Until.findObject(By.text(Pattern.compile("Descargar",Pattern.CASE_INSENSITIVE))),60000);
         assertNotNull("Debe ofrecer descargar la OTA real",download);
         download.click();
-        UiObject2 apply=device.wait(Until.findObject(By.text("Aplicar ahora")),180000);
+        UiObject2 apply=device.wait(Until.findObject(By.text(Pattern.compile("Aplicar ahora",Pattern.CASE_INSENSITIVE))),180000);
         assertNotNull("La descarga debe terminar y ofrecer aplicar",apply);
         apply.click();
         assertTrue("Debe arrancar con la revisión publicada",device.wait(Until.hasObject(By.textContains(revision)),90000));
