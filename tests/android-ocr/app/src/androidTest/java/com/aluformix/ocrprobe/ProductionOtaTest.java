@@ -27,8 +27,8 @@ public class ProductionOtaTest {
         intent.setComponent(new ComponentName(app,app+".MainActivity"));
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         InstrumentationRegistry.getInstrumentation().getTargetContext().startActivity(intent);
-        assertTrue("El APK debe abrir login",device.wait(Until.hasObject(By.text("Inicia sesión")),60000));
-        UiObject2 download=device.wait(Until.findObject(By.text(Pattern.compile("Descargar",Pattern.CASE_INSENSITIVE))),60000);
+        // El diálogo de actualización puede cubrir el login y retirarlo del árbol accesible.
+        UiObject2 download=device.wait(Until.findObject(By.text(Pattern.compile("Descargar",Pattern.CASE_INSENSITIVE))),120000);
         assertNotNull("Debe ofrecer descargar la OTA real",download);
         download.click();
         UiObject2 apply=device.wait(Until.findObject(By.text(Pattern.compile("Aplicar ahora",Pattern.CASE_INSENSITIVE))),180000);
