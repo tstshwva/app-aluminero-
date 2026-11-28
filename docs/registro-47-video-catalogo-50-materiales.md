@@ -31,3 +31,13 @@ Suite JavaScript: 145 pruebas aprobadas. Interfaz y catálogo con heap Node de 1
 No se afirma que la escritura manuscrita sea perfecta, que el asistente local sea un modelo conversacional general, ni que las notificaciones push tengan un emisor de producción. Tampoco se ha cerrado la verificación cruzada de todos los movimientos de inventario ni implementado toda la administración de Empresa sin conexión. Los precios reales siguen pendientes por decisión del propietario.
 
 Las nuevas reglas requieren la actualización de ambas apps para crear/cotizar pedidos con comprobantes. Los pedidos existentes conservan su contenido; no se borra ni reinicia la base. Los cambios de esta revisión son JavaScript y reglas, sin cambios nativos: pueden distribuirse por OTA a los APK compatibles. La publicación y su verificación se registran por separado cuando terminan.
+
+## Publicación confirmada
+
+Código subido a `main`: `e17ac80`. [Pruebas remotas de conexiones y recuperación](https://github.com/tstshwva/app-aluminero-/actions/runs/46178357013): terminadas correctamente con el mismo commit, incluyendo las reglas en emulador remoto.
+
+Se publicó **28 nov · 1** en Cliente y Empresa para los siete runtimes Android existentes. Se descargaron los siete manifiestos y paquetes desde Expo: respuesta HTTP 200, revisión incorporada correcta y SHA-256 coincidente con el manifiesto. Esto acredita disponibilidad de la actualización, no su instalación en cada teléfono.
+
+Las reglas anteriores coincidían con `8aaef97` y se respaldaron localmente antes de publicar. Firebase confirmó despliegue correcto y una consulta posterior confirmó coincidencia con el archivo del repositorio (SHA-256 normalizado `dc4c0bc987cf4d7c12f660daa3476a9596c3073a81e01715ce5c2851914d71ed`). Auth respondió al sondeo con el rechazo esperado de credenciales inexistentes; no se creó una cuenta real para probarlo. El certificado Android está registrado. App Check conserva la configuración que ya estaba publicada, sin modificaciones en esta revisión.
+
+No se compiló ni se entregó un APK nuevo: esta revisión se distribuyó por OTA. Abrir ambas apps con conexión, buscar la actualización y confirmar que muestran **28 nov · 1** antes de crear/cotizar encargos.
