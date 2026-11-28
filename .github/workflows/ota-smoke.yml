@@ -64,20 +64,7 @@ jobs:
           heap-size: "512"
           cores: 2
           disable-animations: true
-          script: |
-            adb install --no-streaming /tmp/aluformix-cliente.apk
-            adb logcat -c
-            trap 'adb logcat -d > tests/android-ocr/smoke-logcat.txt; adb exec-out screencap -p > tests/android-ocr/smoke-screen.png; adb shell uiautomator dump /sdcard/window.xml; adb pull /sdcard/window.xml tests/android-ocr/smoke-window.txt' EXIT
-            adb shell svc wifi enable
-            adb shell svc data enable
-            gradle -p tests/android-ocr :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.aluformix.ocrprobe.ProductionOtaTest "-Pandroid.testInstrumentationRunnerArguments.audience=$AUDIENCE" "-Pandroid.testInstrumentationRunnerArguments.revision=$EXPECTED_REVISION" --no-daemon
-            adb shell cat /proc/meminfo > tests/android-ocr/smoke-memory.txt
-            adb shell getprop dalvik.vm.heapsize > tests/android-ocr/smoke-heap.txt
-            adb shell getconf _NPROCESSORS_ONLN > tests/android-ocr/smoke-cores.txt
-            adb shell dumpsys meminfo "com.aluformix.$AUDIENCE" > tests/android-ocr/smoke-app-memory.txt
-            adb exec-out screencap -p > tests/android-ocr/smoke-screen.png
-            adb logcat -d > tests/android-ocr/smoke-logcat.txt
-            if grep -E 'AndroidRuntime.*Process: com\.aluformix\.cliente' tests/android-ocr/smoke-logcat.txt; then exit 1; fi
+          script: bash scripts/probar-ota-android.sh
       - name: Guardar evidencia de este instalador
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -89,4 +76,5 @@ jobs:
             tests/android-ocr/smoke-*.txt
             tests/android-ocr/smoke-screen.png
           retention-days: 7
+
 
