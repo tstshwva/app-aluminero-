@@ -13,6 +13,10 @@ import {
 } from "firebase/firestore";
 import { initializeApp, deleteApp } from "firebase/app";
 import { readWithDeadline } from "./readDeadline.js";
+import {
+  normalizeOrderItems,
+  writeOrderValidation,
+} from "./orderValidation.js";
 const getDocFromServer = (reference) =>
   readWithDeadline(() => readDocument(reference));
 const getDocsFromServer = (reference) =>
@@ -23,6 +27,7 @@ import {
   createUserWithEmailAndPassword,
   updateProfile,
   signOut,
+  deleteUser,
 } from "firebase/auth";
 import {
   text,
@@ -98,6 +103,21 @@ export function enterpriseOperations({ db, auth, config, invalidate }) {
     invalidate();
   }
   return {
+    async staff() {
+      await employee(true);
+      return records(await getDocsFromServer(collection(db, "aluf_staff")));
+    },
+    async setStaffActive(id, active) {
+      const uid = await employee(true);
+      if (String(id) === uid)
+        throw new Error("No puedes desactivar tu propia cuenta desde aquí.");
+      const ref = doc(db, "aluf_staff", text(id, "el usuario", 150));
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists()) throw new Error("El usuario no existe.");
+        transaction.update(ref, { active: active === true });
+      });
+    },
     async company() {
       const snapshot = await getDocFromServer(settings);
       return snapshot.exists()
@@ -227,11 +247,17 @@ export function enterpriseOperations({ db, auth, config, invalidate }) {
         if (!["Solicitado", "Cotizado"].includes(order.status))
           throw new Error("Este encargo ya no se puede cotizar.");
         const calculated = calculateQuote(
-          order.items,
+          normalizeOrderItems(order.items),
           body.prices,
           body.taxRate,
           body.shipping,
           order.quote,
+        );
+        writeOrderValidation(
+          transaction,
+          ref,
+          calculated.items,
+          calculated.quote.revision,
         );
         transaction.update(ref, {
           ...calculated,
@@ -494,8 +520,21 @@ export function enterpriseOperations({ db, auth, config, invalidate }) {
         await updateProfile(user, {
           displayName: text(body.name, "el nombre", 120),
         });
-        await setDoc(doc(db, "aluf_staff", user.uid), { active: true, role });
+        await setDoc(doc(db, "aluf_staff", user.uid), {
+          active: true,
+          role,
+          name: text(body.name, "el nombre", 120),
+          email: user.email,
+        });
         return { id: user.uid };
+      } catch (error) {
+        // Si el rol no pudo guardarse, evita dejar una cuenta Auth huérfana.
+        if (secondary.currentUser) {
+          try {
+            await deleteUser(secondary.currentUser);
+          } catch {}
+        }
+        throw error;
       } finally {
         await signOut(secondary);
         await deleteApp(temporary);

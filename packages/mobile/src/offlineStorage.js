@@ -60,7 +60,7 @@ export function createOfflineStore(audience) {
         revision: state.revision + 1,
         entries: { ...state.entries },
       };
-      operation(next.entries);
+      if (operation(next.entries) === false) return;
       const sealed = await aesEncryptAsync(
         new TextEncoder().encode(JSON.stringify(next)),
         key,
@@ -79,11 +79,14 @@ export function createOfflineStore(audience) {
     },
     set(name, value) {
       return change((entries) => {
+        if (JSON.stringify(entries[name]) === JSON.stringify(value))
+          return false;
         entries[name] = value;
       });
     },
     remove(name) {
       return change((entries) => {
+        if (!Object.prototype.hasOwnProperty.call(entries, name)) return false;
         delete entries[name];
       });
     },

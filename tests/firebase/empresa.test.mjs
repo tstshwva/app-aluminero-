@@ -14,8 +14,10 @@ import {
   serverTimestamp,
   getDocs,
   collection,
+  writeBatch,
 } from "firebase/firestore";
 import { enterpriseOperations } from "../../packages/client/src/enterpriseFirebase.js";
+import { writeOrderValidation } from "../../packages/client/src/orderValidation.js";
 let env;
 const orderId = "11111111-1111-4111-8111-111111111111";
 const product = {
@@ -82,6 +84,133 @@ beforeEach(async () => {
       setDoc(doc(database, "pedidos", orderId), order),
     ]);
   });
+});
+
+test("Reglas rechazan renglones rotos o cantidades inválidas y aceptan hasta 50", async () => {
+  const database = db("client");
+  const ref = doc(database, "pedidos", "22222222-2222-4222-8222-222222222222");
+  for (const items of [
+    [null],
+    [{}],
+    [{ productId: "p", quantity: "-1" }],
+    [{ productId: "p", quantity: "0" }],
+    [{ productId: "p", quantity: {} }],
+  ]) {
+    const batch = writeBatch(database);
+    writeOrderValidation(batch, ref, items);
+    batch.set(ref, { ...order, items, createdAt: serverTimestamp() });
+    await assertFails(batch.commit());
+  }
+  const items = Array.from({ length: 50 }, (_, i) => ({
+    productId: "p" + i,
+    quantity: "1",
+    cutLengthMm: null,
+  }));
+  // También se comprueba el último renglón: no basta validar los primeros.
+  const malformed = [
+    ...items.slice(0, 49),
+    { productId: "p49", quantity: "0" },
+  ];
+  const rejected = writeBatch(database);
+  writeOrderValidation(rejected, ref, malformed);
+  rejected.set(ref, {
+    ...order,
+    items: malformed,
+    createdAt: serverTimestamp(),
+  });
+  await assertFails(rejected.commit());
+  await env.withSecurityRulesDisabled(async (c) => {
+    const seedDb = c.firestore();
+    const batch = writeBatch(seedDb);
+    for (let i = 0; i < 50; i++)
+      batch.set(doc(seedDb, "catalogo", "p" + i), {
+        ...product,
+        code: "R" + i,
+      });
+    await batch.commit();
+  });
+  const batch = writeBatch(database);
+  writeOrderValidation(batch, ref, items);
+  batch.set(ref, { ...order, items, createdAt: serverTimestamp() });
+  await assertSucceeds(batch.commit());
+  const api = operations("operator");
+  await api.quote(ref.id, {
+    prices: items.map((_, i) => ({ itemId: String(i + 1), unitPrice: "1.00" })),
+    taxRate: "0.16",
+    shipping: "25.50",
+  });
+  await operations("client").acceptQuote(ref.id, 1);
+  await api.orderStatus(ref.id, "Preparando");
+  await api.orderStatus(ref.id, "Listo");
+  await api.payment(ref.id, {
+    requestKey: "fifty",
+    amount: "83.50",
+    reference: "50 materiales",
+  });
+  await api.orderStatus(ref.id, "Entregado");
+  assert.equal((await getDoc(ref)).data().status, "Entregado");
+});
+
+test("Administrador desactiva operadores, pero no a sí mismo ni un operador a otros", async () => {
+  const admin = operations("admin");
+  assert.equal((await admin.staff()).length, 2);
+  await assert.rejects(admin.setStaffActive("admin", false), /propia cuenta/);
+  await assert.rejects(
+    operations("operator").setStaffActive("admin", false),
+    /permiso/,
+  );
+  await admin.setStaffActive("operator", false);
+  await assert.rejects(
+    operations("operator").inventory("p", "1", "entrada"),
+    /permiso/,
+  );
+  await assertFails(getDoc(doc(db("operator"), "clientes", "x")));
+  await admin.setStaffActive("operator", true);
+  await operations("operator").inventory("p", "1", "entrada");
+});
+
+test("Reglas impiden borrar deuda, sustituir pagos o entregar sin saldo cero", async () => {
+  const business = operations("operator");
+  await business.quote(orderId, {
+    prices: [{ itemId: "1", unitPrice: "100" }],
+    taxRate: "0",
+    shipping: "0",
+  });
+  await operations("client").acceptQuote(orderId, 1);
+  await business.orderStatus(orderId, "Preparando");
+  await business.orderStatus(orderId, "Listo");
+  const ref = doc(db("operator"), "pedidos", orderId);
+  const value = (await getDoc(ref)).data();
+  await assertFails(
+    updateDoc(ref, { status: "Entregado", updatedAt: serverTimestamp() }),
+  );
+  await assertFails(
+    updateDoc(ref, {
+      quote: { ...value.quote, paid: "200.00", balance: "0.00" },
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(
+    updateDoc(ref, {
+      quote: { ...value.quote, paid: "100.00", balance: "200.00" },
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(
+    updateDoc(ref, {
+      items: [{ productId: "p", quantity: "99" }],
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await business.payment(orderId, {
+    requestKey: "receipt",
+    amount: "200",
+    reference: "Pago real",
+  });
+  await assertFails(
+    updateDoc(ref, { payments: [], updatedAt: serverTimestamp() }),
+  );
+  await business.orderStatus(orderId, "Entregado");
 });
 test("Cliente consulta catálogo y su pedido, pero no clientes, precios ni roles", async () => {
   const database = db("client");

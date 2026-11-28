@@ -1,6 +1,35 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { withOfflineData } from "../../packages/mobile/src/offlineClient.js";
+
+test("Favoritos Firebase persisten por cuenta, funcionan sin red y no mezclan usuarios", async () => {
+  const s = setup();
+  await s.client.products();
+  await Promise.all([
+    s.client.favorite("1", true),
+    s.client.favorite("2", true),
+  ]);
+  s.setOnline(false);
+  assert.deepEqual(
+    (await s.client.favorites()).map((p) => p.id),
+    ["1"],
+  );
+  s.setUid("b");
+  assert.deepEqual(await s.client.favorites(), []);
+  s.setUid("a");
+  await s.client.favorite("1", false);
+  assert.deepEqual(await s.client.favorites(), []);
+});
+
+test("Consultas simultáneas comparten descarga y refresco explícito invalida la memoria", async () => {
+  const s = setup();
+  await Promise.all([s.client.products(), s.client.products()]);
+  await s.client.products();
+  assert.equal(s.calls(), 1);
+  s.client.refreshCache();
+  await s.client.products();
+  assert.equal(s.calls(), 2);
+});
 const failure = () =>
   Object.assign(new Error("offline"), { code: "unavailable" });
 function setup() {
@@ -84,12 +113,13 @@ test("Guarda perfil sin conexión y sincroniza una sola vez al volver", async ()
   await s.client.syncOffline();
   assert.equal(s.saved.length, 1);
 });
-test("Permisos denegados no se ocultan con caché anterior", async () => {
+test("Al refrescar, permisos denegados no se ocultan con caché anterior", async () => {
   const s = setup();
   await s.client.products();
   s.base.products = async () => {
     throw Object.assign(new Error("denied"), { code: "permission-denied" });
   };
+  s.client.refreshCache();
   await assert.rejects(s.client.products(), /denied/);
 });
 test("Fallo de red usa caché, primer login y asistente requieren internet", async () => {

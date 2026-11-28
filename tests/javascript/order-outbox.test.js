@@ -67,7 +67,8 @@ async function mount({
       set: async (k, v) => values.set(k, structuredClone(v)),
     },
     createOrder: async (order) => {
-      if (fail) throw new Error("network");
+      if (typeof fail === "function") await fail(order);
+      else if (fail) throw new Error("network");
       sent.push(order);
     },
   };
@@ -122,5 +123,34 @@ test("Un envío fallido mantiene el pedido guardado para reintentar", async () =
   await s.flush();
   assert.equal(s.get().pending.length, 1);
   assert.equal(s.get().syncError, true);
+  await s.close();
+});
+
+test("Un pedido inválido no bloquea los siguientes y puede retirarse del teléfono", async () => {
+  const s = await mount({
+    connected: false,
+    fail: async (order) => {
+      if (order.requestKey === "invalid")
+        throw Object.assign(new Error("Revisa los materiales"), {
+          code: "validation/order-item",
+        });
+    },
+  });
+  await act(async () => s.get().actions.enqueue({ requestKey: "invalid" }));
+  await act(async () => s.get().actions.enqueue({ requestKey: "valid" }));
+  s.state.isConnected = true;
+  await act(async () => s.network());
+  await s.flush();
+  assert.deepEqual(
+    s.sent.map((order) => order.requestKey),
+    ["valid"],
+  );
+  assert.deepEqual(
+    s.get().pending.map((order) => order.requestKey),
+    ["invalid"],
+  );
+  assert.equal(s.get().syncError, true);
+  await act(async () => s.get().actions.discard("invalid"));
+  assert.equal(s.get().pending.length, 0);
   await s.close();
 });

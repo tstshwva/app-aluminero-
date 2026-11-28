@@ -56,6 +56,7 @@ export function useOrderOutbox(client, ownerUid, enabled) {
       syncing = true;
       try {
         const orders = await serialize(read);
+        let failed = false;
         for (const order of orders) {
           const network = await Network.getNetworkStateAsync();
           const onlyWifi = await SecureStore.getItemAsync(preference);
@@ -66,7 +67,23 @@ export function useOrderOutbox(client, ownerUid, enabled) {
               network.type !== Network.NetworkStateType.WIFI)
           )
             break;
-          await client.createOrder({ ...order, expectedOwnerUid: ownerUid });
+          try {
+            await client.createOrder({ ...order, expectedOwnerUid: ownerUid });
+          } catch (error) {
+            failed = true;
+            const code = String(error?.code ?? "");
+            // Un error permanente se conserva para revisión, sin bloquear los
+            // demás pedidos. En un fallo de red no saturamos la conexión.
+            if (
+              [
+                "unavailable",
+                "deadline-exceeded",
+                "auth/network-request-failed",
+              ].includes(code)
+            )
+              break;
+            continue;
+          }
           await serialize(async () => {
             await save(
               (await read()).filter(
@@ -75,7 +92,7 @@ export function useOrderOutbox(client, ownerUid, enabled) {
             );
           });
         }
-        if (active) setSyncError(false);
+        if (active) setSyncError(failed);
       } catch {
         if (active) setSyncError(true);
       } finally {
@@ -105,6 +122,22 @@ export function useOrderOutbox(client, ownerUid, enabled) {
         await SecureStore.setItemAsync(preference, String(value));
         if (active) setWifiOnly(value);
         void sync();
+      },
+      async discard(requestKey) {
+        if (syncing)
+          throw new Error(
+            "Espera a que termine el envío antes de retirar un pedido pendiente.",
+          );
+        await serialize(async () => {
+          if (syncing)
+            throw new Error(
+              "Espera a que termine el envío antes de retirar un pedido pendiente.",
+            );
+          if (!active) throw new Error("Vuelve a abrir esta pantalla.");
+          await save(
+            (await read()).filter((item) => item.requestKey !== requestKey),
+          );
+        });
       },
       sync,
     };

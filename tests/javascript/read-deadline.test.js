@@ -50,10 +50,12 @@ test("Lectura tardía usa caché propia sin sobrescribirla y reconecta después"
   const client = withOfflineData(base, store, async () => true);
   assert.equal((await client.products())[0].id, "actual");
   fail = true;
+  client.refreshCache();
   assert.equal((await client.products())[0].id, "actual");
   finish([{ id: "tardio" }]);
   await new Promise((resolve) => setImmediate(resolve));
   assert.ok([...values.values()].every((v) => v[0].id === "actual"));
   fail = false;
+  client.refreshCache();
   assert.equal((await client.products())[0].id, "actual");
 });

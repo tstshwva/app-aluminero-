@@ -25,8 +25,16 @@ export function withOfflineData(base, store, isOnline) {
     "notifications",
     "favorites",
     "movements",
+    "staff",
   ];
   const api = { ...base, offlineStore: store };
+  const hotReads = new Map();
+  const inFlightReads = new Map();
+  const clearReads = () => {
+    hotReads.clear();
+    base.refreshCache?.();
+  };
+  api.refreshCache = clearReads;
   let syncing;
   const identity = () => base.offlineIdentity();
   const scoped = (uid, name, args = []) => JSON.stringify([uid, name, args]);
@@ -83,6 +91,11 @@ export function withOfflineData(base, store, isOnline) {
       const normalizedArgs =
         name === "products" ? [String(args[0] ?? "").trim()] : args;
       const cacheKey = scoped(uid, name, normalizedArgs);
+      const hot = hotReads.get(cacheKey);
+      const memoryCacheable = ["products", "categories", "product"].includes(
+        name,
+      );
+      if (memoryCacheable && hot && hot.expires > Date.now()) return hot.value;
       let remoteError;
       if (name === "profile") {
         const pending = await store.get(scoped(uid, "pendingProfile"));
@@ -100,10 +113,25 @@ export function withOfflineData(base, store, isOnline) {
         try {
           if ((await identity()) !== uid)
             throw new Error("La sesión cambió. Vuelve a abrir la sección.");
-          const value = await base[name](...args);
+          let pending = inFlightReads.get(cacheKey);
+          if (!pending) {
+            pending = Promise.resolve().then(() => base[name](...args));
+            inFlightReads.set(cacheKey, pending);
+            void pending
+              .finally(() => {
+                if (inFlightReads.get(cacheKey) === pending)
+                  inFlightReads.delete(cacheKey);
+              })
+              .catch(() => {});
+          }
+          const value = await pending;
           if ((await identity()) !== uid)
             throw new Error("La sesión cambió. Vuelve a abrir la sección.");
           await store.set(cacheKey, value);
+          if (hotReads.size >= 64)
+            hotReads.delete(hotReads.keys().next().value);
+          if (memoryCacheable)
+            hotReads.set(cacheKey, { value, expires: Date.now() + 15000 });
           return value;
         } catch (error) {
           if (!networkFailure(error)) throw error;
@@ -172,6 +200,7 @@ export function withOfflineData(base, store, isOnline) {
     "registerPush",
     "disablePush",
     "createStaff",
+    "setStaffActive",
   ]) {
     if (!base[name]) continue;
     api[name] = async (...args) => {
@@ -181,7 +210,9 @@ export function withOfflineData(base, store, isOnline) {
             ? "El chat necesita internet. Puedes usar el catálogo descargado y el lector local de texto."
             : "Esta operación necesita internet. Conserva tu sesión para usar los datos descargados.",
         );
-      return base[name](...args);
+      const value = await base[name](...args);
+      clearReads();
+      return value;
     };
   }
   if (base.assistant)
@@ -267,8 +298,38 @@ export function withOfflineData(base, store, isOnline) {
   api.logout = async () => {
     const uid = await identity();
     await base.logout();
+    clearReads();
     if (uid) await store.remove(scoped(uid, "session"));
   };
+  // Firebase no tenía estos métodos: el corazón fallaba con TypeError. Los
+  // favoritos se guardan cifrados por cuenta y teléfono, incluso sin conexión.
+  if (!base.favorite) {
+    let favoritesWrite = Promise.resolve();
+    api.favorites = async () => {
+      await favoritesWrite;
+      const uid = await identity();
+      if (!uid) throw new Error("Inicia sesión para continuar.");
+      const ids = new Set((await store.get(scoped(uid, "favoriteIds"))) ?? []);
+      if (!ids.size) return [];
+      return (await offlineList("products")).filter((p) =>
+        ids.has(String(p.id)),
+      );
+    };
+    api.favorite = (id, enabled) => {
+      const action = favoritesWrite.then(async () => {
+        const uid = await identity();
+        if (!uid) throw new Error("Inicia sesión para continuar.");
+        const key = scoped(uid, "favoriteIds");
+        const ids = new Set((await store.get(key)) ?? []);
+        if (enabled) ids.add(String(id));
+        else ids.delete(String(id));
+        if ((await identity()) !== uid) throw new Error("La sesión cambió.");
+        await store.set(key, [...ids]);
+      });
+      favoritesWrite = action.catch(() => {});
+      return action;
+    };
+  }
   if (base.subscribeOrders)
     api.subscribeOrders = (status, callback, onError) => {
       let active = true;

@@ -534,7 +534,9 @@ export default function BusinessApp({
   async function load(next, query = "") {
     const version = ++navigationVersion.current;
     const cacheKey = next + ":" + query;
-    const cached = tabCache.current.get(cacheKey);
+    const cached =
+      tabCache.current.get(cacheKey) ??
+      (next === "catalogo" ? tabCache.current.get("catalogo:") : undefined);
     if (
       alive.current &&
       ["inicio", "catalogo", "encargos", "notificaciones", "entregas"].includes(
@@ -545,25 +547,38 @@ export default function BusinessApp({
       setScreen(next);
     }
     let result = {};
-    if (next === "inicio")
-      result = company
-        ? {
-            dashboard: await client.dashboard(),
-            recent: (await client.orders()).slice(0, 3),
-          }
-        : {
-            // Se destacan primero los materiales que tienen imagen.
-            products: (await client.products())
-              .map((p, i) => ({
-                p,
-                i,
-                img: p.image_url || bundledImageOf(p) ? 0 : 1,
-              }))
-              .sort((a, b) => a.img - b.img || a.i - b.i)
-              .slice(0, 4)
-              .map((x) => x.p),
-            categories: await client.categories(),
-          };
+    if (next === "inicio") {
+      if (company)
+        result = {
+          dashboard: await client.dashboard(),
+          recent: (await client.orders()).slice(0, 3),
+        };
+      else {
+        const [products, categories, favorites] = await Promise.all([
+          client.products(""),
+          client.categories(),
+          loadFavorites(),
+        ]);
+        // Inicio ya descargó el catálogo completo. La pestaña reutiliza esa
+        // misma lista, sin otra espera de red ni pantalla vacía intermedia.
+        tabCache.current.set("catalogo:", { products, categories });
+        tabLoadedAt.current.set("catalogo:", Date.now());
+        setFavoriteIds(new Set(favorites.map((p) => String(p.id))));
+        result = {
+          // Se destacan primero los materiales que tienen imagen.
+          products: products
+            .map((p, i) => ({
+              p,
+              i,
+              img: p.image_url || bundledImageOf(p) ? 0 : 1,
+            }))
+            .sort((a, b) => a.img - b.img || a.i - b.i)
+            .slice(0, 4)
+            .map((x) => x.p),
+          categories,
+        };
+      }
+    }
     if (next === "stockbajo") {
       const [dashboard, products] = await Promise.all([
         client.dashboard(),
@@ -732,16 +747,31 @@ export default function BusinessApp({
       return [];
     }
   }
+  const favoritesPending = useRef(new Set());
   async function toggleFavorite(product) {
     const key = String(product.id),
       enabled = !favoriteIds.has(key);
-    await client.favorite(product.id, enabled);
+    if (favoritesPending.current.has(key)) return;
+    favoritesPending.current.add(key);
     setFavoriteIds((current) => {
       const next = new Set(current);
       if (enabled) next.add(key);
       else next.delete(key);
       return next;
     });
+    try {
+      await client.favorite(product.id, enabled);
+    } catch (error) {
+      setFavoriteIds((current) => {
+        const next = new Set(current);
+        if (enabled) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+      throw error;
+    } finally {
+      favoritesPending.current.delete(key);
+    }
     if (screen === "favoritos" && !enabled)
       setData((d) => ({
         ...d,
@@ -880,6 +910,11 @@ export default function BusinessApp({
       ),
     });
     setScreen("cliente");
+  }
+  async function openStaff() {
+    setForm({ role: "Operador" });
+    setData({ staff: client.staff ? await client.staff() : [] });
+    setScreen("personal");
   }
   async function checkoutScreen() {
     if (!cart.length) throw new Error("Agrega al menos un material.");
@@ -1266,7 +1301,7 @@ export default function BusinessApp({
             accessibilityState={{ selected: favorite }}
             disabled={busy}
             hitSlop={8}
-            onPress={() => perform(() => toggleFavorite(p))}
+            onPress={() => run(() => toggleFavorite(p), { blocking: false })}
             style={s.favorite}
           >
             <Text style={[s.heart, favorite && s.heartOn]}>
@@ -1278,7 +1313,10 @@ export default function BusinessApp({
     );
   };
   const searchCatalog = () => {
-    if (screen !== "catalogo") go("catalogo", search);
+    if (screen !== "catalogo") {
+      setCatalogFilter(emptyFilter);
+      go("catalogo", search);
+    }
   };
   const updateFilter = (changes) =>
     setCatalogFilter((current) => ({ ...current, ...changes }));
@@ -1715,11 +1753,8 @@ export default function BusinessApp({
                   !client.demo &&
                   menuRow(
                     "Usuarios y permisos",
-                    "Crear cuentas de personal",
-                    () => {
-                      setForm({ role: "Operador" });
-                      setScreen("personal");
-                    },
+                    "Crear o desactivar accesos",
+                    () => perform(openStaff),
                   )}
               </>
             ) : (
@@ -1765,6 +1800,16 @@ export default function BusinessApp({
             )}
             {screen === "catalogo" && (
               <>
+                {button(
+                  "Actualizar catálogo",
+                  () => {
+                    client.refreshCache?.();
+                    return run(() => load("catalogo", search), {
+                      blocking: false,
+                    });
+                  },
+                  true,
+                )}
                 {searchBar(
                   company
                     ? "Nombre, código, medida o categoría"
@@ -1870,6 +1915,29 @@ export default function BusinessApp({
                       "orden",
                     )}
                   </ScrollView>
+                )}
+                {(catalogFilter.group ||
+                  catalogFilter.subcategory ||
+                  catalogFilter.glass ||
+                  catalogFilter.favoritesOnly) && (
+                  <View>
+                    <Text style={s.subtitle}>
+                      Filtros:{" "}
+                      {[
+                        catalogFilter.group,
+                        catalogFilter.subcategory,
+                        catalogFilter.glass && "Vidrio",
+                        catalogFilter.favoritesOnly && "Solo favoritos",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                    {button(
+                      "Quitar filtros",
+                      () => setCatalogFilter(emptyFilter),
+                      true,
+                    )}
+                  </View>
                 )}
                 {data.products && !showingSystems && (
                   <Text style={s.resultCount} accessibilityLiveRegion="polite">
@@ -3481,6 +3549,33 @@ export default function BusinessApp({
                     pendientes siguen en el teléfono.
                   </Text>
                 )}
+                <Text style={s.subtitle}>
+                  Esta preferencia limita solo el envío de pedidos. El resto de
+                  consultas y las actualizaciones pueden usar datos móviles. La
+                  sincronización se realiza con la app abierta.
+                </Text>
+                {(outbox.pending ?? []).map((pending) =>
+                  card(
+                    pending.requestKey,
+                    <>
+                      <Text style={s.name}>
+                        Pedido pendiente {pending.requestKey.slice(0, 8)}
+                      </Text>
+                      <Text style={s.subtitle}>
+                        {pending.items?.length ?? 0} materiales guardados en
+                        este teléfono.
+                      </Text>
+                      {button(
+                        "Retirar pendiente " + pending.requestKey.slice(0, 8),
+                        () =>
+                          confirm("Retirar este pedido del teléfono", () =>
+                            outbox.actions.discard(pending.requestKey),
+                          ),
+                        true,
+                      )}
+                    </>,
+                  ),
+                )}
                 {!!outbox.pending?.length &&
                   button(
                     "Reintentar sincronización",
@@ -3632,6 +3727,36 @@ export default function BusinessApp({
               "Usuarios y permisos",
               "Gestiona los accesos de la empresa.",
             )}
+            {(data.staff ?? []).map((person) =>
+              card(
+                person.id,
+                <>
+                  <Text style={s.name}>
+                    {person.name ||
+                      person.email ||
+                      "Usuario " + person.id.slice(0, 8)}
+                  </Text>
+                  <Text style={s.subtitle}>
+                    {person.role} · {person.active ? "Activo" : "Desactivado"}
+                  </Text>
+                  {person.id !== user.id &&
+                    client.setStaffActive &&
+                    button(
+                      (person.active ? "Desactivar " : "Reactivar ") +
+                        (person.email || person.id.slice(0, 8)),
+                      () =>
+                        confirm("Cambiar acceso del personal", async () => {
+                          await client.setStaffActive(
+                            person.id,
+                            !person.active,
+                          );
+                          await openStaff();
+                        }),
+                      true,
+                    )}
+                </>,
+              ),
+            )}
             {field("name", "Nombre", { max: 120 })}
             {field("email", "Correo", { max: 254 })}
             {field("password", "Contraseña inicial de 12 a 128 caracteres", {
@@ -3660,7 +3785,7 @@ export default function BusinessApp({
                   );
                 await client.createStaff({ ...form, name, email });
                 setForm({});
-                await load("inicio");
+                await openStaff();
               }),
             )}
           </View>

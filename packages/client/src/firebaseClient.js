@@ -2,6 +2,10 @@ import { answerAssistant } from "./assistantEngine.js";
 import { enterpriseOperations } from "./enterpriseFirebase.js";
 import { decimal, text } from "./enterpriseDomain.js";
 import { readStaffOverHttps } from "./staffLookup.js";
+import {
+  normalizeOrderItems,
+  writeOrderValidation,
+} from "./orderValidation.js";
 import { readWithDeadline } from "./readDeadline.js";
 import { CustomProvider, initializeAppCheck } from "firebase/app-check";
 import { getAI, getGenerativeModel, GoogleAIBackend } from "firebase/ai";
@@ -192,6 +196,13 @@ export function createFirebaseClient({
     const snapshot = await getDoc(doc(orders, String(id)));
     if (!snapshot.exists()) throw new Error("El pedido no existe.");
     const order = readOrder(snapshot);
+    try {
+      order.items = normalizeOrderItems(order.items, { quoted: !!order.quote });
+    } catch {
+      throw new Error(
+        "Este encargo contiene materiales incompletos o inválidos. Pide a la empresa que lo revise; no se borró información.",
+      );
+    }
     const allProducts = await catalog();
     const productMap = new Map(
       allProducts.map((product) => [String(product.id), product]),
@@ -250,6 +261,7 @@ export function createFirebaseClient({
   return {
     ...operations,
     cloud: true,
+    refreshCache: () => cachedReads.clear(),
     async offlineIdentity() {
       await auth.authStateReady();
       return auth.currentUser?.uid ?? null;
@@ -440,13 +452,7 @@ export function createFirebaseClient({
         throw new Error("Elige cómo recibir el encargo.");
       text(notes, "las indicaciones", 2000, true);
       text(deliveryAddress, "la dirección", 500, fulfillment !== "Entrega");
-      if (!Array.isArray(items) || !items.length || items.length > 50)
-        throw new Error("Selecciona entre 1 y 50 materiales.");
-      for (const item of items) {
-        text(item.productId, "el producto", 150);
-        if (decimal(item.quantity, 3) <= 0)
-          throw new Error("La cantidad debe ser mayor que cero.");
-      }
+      items = normalizeOrderItems(items);
       let customer;
       if (company) {
         customer = (await operations.customers()).find(
@@ -461,6 +467,7 @@ export function createFirebaseClient({
       return runTransaction(db, async (transaction) => {
         const existing = await transaction.get(ref);
         if (!existing.exists()) {
+          writeOrderValidation(transaction, ref, items);
           transaction.set(ref, {
             ownerUid,
             ...(company
