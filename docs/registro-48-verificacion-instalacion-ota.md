@@ -19,3 +19,19 @@ Las 150 pruebas JavaScript pasan, incluyendo cinco casos nuevos de comprobación
 Los primeros intentos del controlador no completaron el recorrido: los botones nativos se muestran en mayúsculas y el diálogo puede ocultar el login en el árbol accesible. Se corrigieron los selectores y la captura de registros. Esos intentos fallidos no acreditan por sí solos un fallo del actualizador.
 
 La publicación y el resultado del recorrido Android se registrarán al completarlos. No se borran sesiones, pedidos, cachés ni la base de datos para resolver este problema.
+
+## Resultado confirmado
+
+Código del actualizador: `fb72172`. La revisión **28 nov · 2** se publicó en los siete runtimes Android existentes de Cliente y Empresa. Se comprobaron los siete manifiestos y paquetes públicos: HTTP 200, SHA-256 coincidente y revisión incorporada correcta. Los 299 recursos del paquete anterior también respondieron HTTP 200; no se encontró un recurso ausente que explicara el reporte.
+
+La prueba de la revisión anterior [28 nov · 1 en Cliente](https://github.com/tstshwva/app-aluminero-/actions/runs/46189402030) logró descargar, aplicar y conservar esa versión. Por tanto, no se atribuye el caso del teléfono del propietario a una causa nativa específica sin obtener su revisión o registro.
+
+Pruebas de la corrección publicada, completadas correctamente:
+
+- [Cliente, APK de lectura del 26 de noviembre → OTA 28 nov · 2](https://github.com/tstshwva/app-aluminero-/actions/runs/46189949020).
+- [Empresa, APK firmado del 24 de noviembre → OTA 28 nov · 2](https://github.com/tstshwva/app-aluminero-/actions/runs/46189951484).
+- [Código, presupuesto de memoria, conexiones remotas y reglas Firebase](https://github.com/tstshwva/app-aluminero-/actions/runs/46189971618).
+
+En Android remoto 11, x86_64, configurado con 2 GB y dos núcleos, ambas pruebas pulsaron Descargar y Aplicar, comprobaron la revisión, forzaron el cierre y volvieron a comprobarla. No se iniciaron sesiones reales ni se crearon cuentas o pedidos. Esto verifica esos instaladores y esa actualización en el emulador, no todos los modelos o redes de los teléfonos físicos.
+
+No se compiló un APK nuevo: se verificó deliberadamente actualizar los instaladores existentes. Si un teléfono sigue mostrando otra revisión, hace falta identificar la revisión/instalación que muestra su pie de pantalla; no se recomienda borrar sus datos ni desinstalar para investigarlo.
