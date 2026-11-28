@@ -17,9 +17,13 @@ import static org.junit.Assert.*;
 public class ProductionOtaTest {
     @Test public void downloadsAndLaunchesPublishedUpdate() throws Exception {
         UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+        String audience=InstrumentationRegistry.getArguments().getString("audience","cliente");
+        assertTrue(audience.equals("cliente") || audience.equals("empresa"));
+        String app="com.aluformix."+audience;
+        String revision=InstrumentationRegistry.getArguments().getString("revision","28 nov · 1");
         Intent intent=new Intent(Intent.ACTION_MAIN);
         intent.addCategory(Intent.CATEGORY_LAUNCHER);
-        intent.setComponent(new ComponentName("com.aluformix.cliente","com.aluformix.cliente.MainActivity"));
+        intent.setComponent(new ComponentName(app,app+".MainActivity"));
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         InstrumentationRegistry.getInstrumentation().getTargetContext().startActivity(intent);
         assertTrue("El APK debe abrir login",device.wait(Until.hasObject(By.text("Inicia sesión")),60000));
@@ -29,11 +33,11 @@ public class ProductionOtaTest {
         UiObject2 apply=device.wait(Until.findObject(By.text("Aplicar ahora")),180000);
         assertNotNull("La descarga debe terminar y ofrecer aplicar",apply);
         apply.click();
-        assertTrue("Debe arrancar con la revisión publicada",device.wait(Until.hasObject(By.textContains("28 nov · 1")),90000));
+        assertTrue("Debe arrancar con la revisión publicada",device.wait(Until.hasObject(By.textContains(revision)),90000));
         assertTrue("La revisión nueva conserva el login",device.wait(Until.hasObject(By.text("Inicia sesión")),15000));
-        device.executeShellCommand("am force-stop com.aluformix.cliente");
+        device.executeShellCommand("am force-stop "+app);
         InstrumentationRegistry.getInstrumentation().getTargetContext().startActivity(intent);
-        assertTrue("La actualización debe persistir tras cerrar y abrir",device.wait(Until.hasObject(By.textContains("28 nov · 1")),60000));
-        System.out.println("OTA real 28 nov 1 aplicada y persistente; sin cuentas ni pedidos.");
+        assertTrue("La actualización debe persistir tras cerrar y abrir",device.wait(Until.hasObject(By.textContains(revision)),60000));
+        System.out.println("OTA real "+revision+" aplicada y persistente en "+audience+"; sin cuentas ni pedidos.");
     }
 }
