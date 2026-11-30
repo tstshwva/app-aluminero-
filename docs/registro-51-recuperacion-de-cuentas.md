@@ -21,3 +21,15 @@ Revisión final a distribuir: **30 nov · 3**. Los resultados completos de prueb
 La consulta de métricas de cuota de producción no estuvo disponible (respuesta 500); no se concluye que la cuota esté agotada ni disponible. No se activaron servicios ni se cambió facturación. La prueba Android de esta revisión incluye solicitar recuperación con una dirección del dominio reservado inexistente `example.invalid`: verifica la respuesta neutra y la pantalla de corrección, sin crear usuarios ni entregar correos a personas.
 
 El primer ensayo Android de `30 nov · 2` recibió la respuesta de Firebase y mostró el correo, pero no completó la corrección: el botón quedaba debajo del área visible en la pantalla de 320 × 640. Se reordenó para dejarlo inmediatamente después del correo y se movieron las instrucciones largas al final. El temporizador deja de actualizar la pantalla al terminar la espera. La corrección se publica con una revisión distinta, `30 nov · 3`; no se presenta el primer ensayo fallido como aprobado.
+
+## Publicación y verificación final
+
+Código final: `c6af58d`, revisión **30 nov · 3**, publicada en Cliente y Empresa para los siete runtimes Android existentes. Se comprobaron los siete manifiestos y paquetes: HTTP 200, revisión incorporada correcta y SHA-256 coincidente. No se compiló un APK nuevo: se verificó la actualización de los instaladores firmados existentes.
+
+- 162 pruebas JavaScript aprobadas y nueve pruebas de interfaz/catálogo con heap Node de 128 MB aprobadas.
+- [Recuperación completa en Auth Emulator remoto](https://github.com/tstshwva/app-aluminero-/actions/runs/46464140349): dos casos aprobados, incluido cambio de contraseña, rechazo de la anterior y de reutilización del código.
+- [Conexiones y seguridad de la revisión final](https://github.com/tstshwva/app-aluminero-/actions/runs/46465933076): aprobado.
+- [Cliente: aplicar OTA, reabrir y usar recuperación](https://github.com/tstshwva/app-aluminero-/actions/runs/46465919480): aprobado.
+- [Empresa: aplicar OTA, reabrir y usar recuperación](https://github.com/tstshwva/app-aluminero-/actions/runs/46465926757): aprobado.
+
+Los ensayos Android usaron Android 11 x86_64 remoto configurado con 2 GB y dos núcleos. Verificaron la revisión después del reinicio y el cierre forzado, abrieron Olvidé mi contraseña, solicitaron instrucciones para un correo reservado inexistente y comprobaron el botón Corregir correo y la conservación de lo escrito. No se crearon usuarios ni se cambiaron contraseñas de producción. No se confirma una entrega SMTP real: la comprobación del buzón afectado sigue pendiente de conocer su dirección.
