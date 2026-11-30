@@ -776,3 +776,61 @@ test("Empresa muestra administración y oculta las herramientas de compra del Cl
   assert.ok(labels().some((value) => value.startsWith("Configuración")));
   await act(async () => renderer.unmount());
 });
+test("Cliente y Empresa muestran el precio del catálogo con el mismo texto", async () => {
+  const BusinessApp = await component();
+  const product = {
+    id: "10",
+    category_id: 1,
+    code: "P-10",
+    name: "Perfil de prueba UI",
+    unit: "barra",
+    finish: "Natural",
+    price: "400.00",
+    length_mm: 6000,
+    active: 1,
+    available: "10.000",
+  };
+  const shown = [];
+  for (const [audience, role, tab] of [
+    ["cliente", "Cliente", "Catálogo"],
+    ["empresa", "Administrador", "Inventario"],
+  ]) {
+    const client = {
+      products: async () => [product],
+      offlineProducts: async () => [product],
+      categories: async () => [{ id: 1, name: "Perfiles" }],
+      offlineCategories: async () => [{ id: 1, name: "Perfiles" }],
+      favorites: async () => [],
+      dashboard: async () => ({ orders: [], lowStock: [] }),
+      orders: async () => [],
+    };
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        React.createElement(BusinessApp, {
+          client,
+          user: { id: "1", name: "Persona", role },
+          audience,
+          busy: false,
+          run: async (action) => action(),
+          onUser() {},
+          onPassword() {},
+          onLogout() {},
+        }),
+      );
+    });
+    const tabNode = renderer.root.findAll(
+      (n) => n.type === "Pressable" && n.props.accessibilityLabel === tab,
+    )[0];
+    await act(async () => tabNode.props.onPress());
+    shown.push(
+      renderer.root
+        .findAll((n) => n.type === "Text")
+        .map((n) => n.children.join(""))
+        .filter((t) => t.startsWith("$400.00")),
+    );
+    await act(async () => renderer.unmount());
+  }
+  assert.deepEqual(shown[0], ["$400.00 sin IVA"]);
+  assert.deepEqual(shown[1], shown[0]);
+});

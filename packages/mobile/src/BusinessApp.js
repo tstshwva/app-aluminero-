@@ -1233,7 +1233,9 @@ export default function BusinessApp({
   const priceText = (p) =>
     isPricePending(p.price)
       ? "Consultar precio"
-      : "$" + p.price + (client.demo ? "" : company ? " sin IVA" : " estimado");
+      : // Mismo texto en Cliente y Empresa: el precio del catálogo no incluye
+        // IVA; la cotización lo agrega.
+        "$" + p.price + (client.demo ? "" : " sin IVA");
   const productRow = (p) => {
     const { subcategory } = classify(p, categoryNameOf(p));
     const info = catalogInfo(p.code);
