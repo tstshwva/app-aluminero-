@@ -5,7 +5,7 @@ import * as Network from "expo-network";
 import * as SecureStore from "expo-secure-store";
 import { canAttemptNetwork } from "./networkState";
 
-export const appRevision = "30 nov · 2";
+export const appRevision = "30 nov · 3";
 const appliedKey = "aluformix.update.expected";
 
 export function useAppUpdates() {

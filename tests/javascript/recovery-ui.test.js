@@ -56,8 +56,8 @@ test("Recuperación muestra el correo exacto, Spam y cómo volver al acceso sin 
   assert.match(text, /Spam/);
   assert.match(text, /Si existe una cuenta/);
   const buttons = tree.root.findAllByType("Pressable");
-  assert.equal(buttons[0].props.disabled, true);
-  await act(async () => buttons[1].props.onPress());
+  assert.equal(buttons[1].props.disabled, true);
+  await act(async () => buttons[0].props.onPress());
   await act(async () => buttons[2].props.onPress());
   assert.deepEqual(calls, ["edit", "login"]);
   await act(async () => tree.unmount());
@@ -76,7 +76,7 @@ test("Reenvío disponible tras la espera; una solicitud en curso deshabilita los
   await act(async () => {
     tree = Renderer.create(React.createElement(Component, props));
   });
-  const button = tree.root.findAllByType("Pressable")[0];
+  const button = tree.root.findAllByType("Pressable")[1];
   assert.equal(!!button.props.disabled, false);
   await act(async () => button.props.onPress());
   assert.equal(count, 1);

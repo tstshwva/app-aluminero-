@@ -40,7 +40,7 @@ public class ProductionOtaTest {
         device.executeShellCommand("am force-stop "+app);
         InstrumentationRegistry.getInstrumentation().getTargetContext().startActivity(intent);
         assertTrue("La actualización debe persistir tras cerrar y abrir",device.wait(Until.hasObject(By.textContains(revision)),60000));
-        if (revision.equals("30 nov · 2")) {
+        if (revision.equals("30 nov · 2") || revision.equals("30 nov · 3")) {
             // Dominio reservado inexistente: comprueba el formulario real y la
             // respuesta neutra de Firebase, sin mensajes a personas ni cuentas nuevas.
             UiObject2 forgot=device.findObject(By.text("Olvidé mi contraseña"));

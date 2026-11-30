@@ -16,6 +16,8 @@ Cuatro pruebas de lógica y dos de interfaz cubren validación, idioma, errores,
 
 El archivo `firebase.auth.test.json` y el workflow `recovery.yml` pertenecen únicamente a las pruebas aisladas. Las apps no se conectan a ese emulador. Firebase sigue siendo quien envía el correo real; no se activa SMTP de terceros ni facturación. Se conserva la plantilla y la protección de privacidad de producción.
 
-Revisión a distribuir: **30 nov · 2**. Los resultados completos de pruebas y publicación se registran al finalizar. Para comprobar el incidente de una cuenta particular aún hace falta la dirección registrada, nunca su contraseña ni su enlace de recuperación.
+Revisión final a distribuir: **30 nov · 3**. Los resultados completos de pruebas y publicación se registran al finalizar. Para comprobar el incidente de una cuenta particular aún hace falta la dirección registrada, nunca su contraseña ni su enlace de recuperación.
 
 La consulta de métricas de cuota de producción no estuvo disponible (respuesta 500); no se concluye que la cuota esté agotada ni disponible. No se activaron servicios ni se cambió facturación. La prueba Android de esta revisión incluye solicitar recuperación con una dirección del dominio reservado inexistente `example.invalid`: verifica la respuesta neutra y la pantalla de corrección, sin crear usuarios ni entregar correos a personas.
+
+El primer ensayo Android de `30 nov · 2` recibió la respuesta de Firebase y mostró el correo, pero no completó la corrección: el botón quedaba debajo del área visible en la pantalla de 320 × 640. Se reordenó para dejarlo inmediatamente después del correo y se movieron las instrucciones largas al final. El temporizador deja de actualizar la pantalla al terminar la espera. La corrección se publica con una revisión distinta, `30 nov · 3`; no se presenta el primer ensayo fallido como aprobado.

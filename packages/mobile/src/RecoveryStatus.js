@@ -13,7 +13,12 @@ export default function RecoveryStatus({
   const remaining = Math.max(0, Math.ceil((request.retryAt - time) / 1000));
   useEffect(() => {
     setTime(Date.now());
-    const timer = setInterval(() => setTime(Date.now()), 1000);
+    if (Date.now() >= request.retryAt) return;
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setTime(current);
+      if (current >= request.retryAt) clearInterval(timer);
+    }, 1000);
     return () => clearInterval(timer);
   }, [request.retryAt]);
   const action = (label, handler, disabled = false) => (
@@ -33,14 +38,10 @@ export default function RecoveryStatus({
         cambiar la contraseña:
       </Text>
       <Text style={s.email}>{request.email}</Text>
+      {action("Corregir correo", onEdit)}
       <Text style={s.body}>
         Revisa Recibidos, Spam y Correo no deseado. Busca un mensaje de
         noreply@alumineroapp-9244c.firebaseapp.com. Puede tardar unos minutos.
-      </Text>
-      <Text style={s.body}>
-        Abre el enlace del correo en el navegador, guarda tu contraseña nueva y
-        vuelve a iniciar sesión en esta app. Usa solo el correo más reciente; no
-        compartas el enlace.
       </Text>
       {action(
         remaining
@@ -49,8 +50,12 @@ export default function RecoveryStatus({
         onResend,
         remaining > 0,
       )}
-      {action("Corregir correo", onEdit)}
       {action("Volver a iniciar sesión", onLogin)}
+      <Text style={s.body}>
+        Abre el enlace del correo en el navegador, guarda tu contraseña nueva y
+        vuelve a iniciar sesión. Usa solo el enlace más reciente; no lo
+        compartas.
+      </Text>
     </View>
   );
 }
