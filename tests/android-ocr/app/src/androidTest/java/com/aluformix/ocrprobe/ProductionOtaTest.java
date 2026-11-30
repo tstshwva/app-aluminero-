@@ -56,8 +56,8 @@ public class ProductionOtaTest {
             email.setText(address);
             UiObject2 send=device.findObject(By.text("Enviar instrucciones"));
             assertNotNull(send);send.click();
-            assertTrue("La solicitud aceptada muestra el correo usado",device.wait(Until.hasObject(By.text(address)),45000));
-            UiObject2 edit=device.wait(Until.findObject(By.text("Corregir correo")),10000);
+            UiObject2 edit=device.wait(Until.findObject(By.text("Corregir correo")),45000);
+            assertTrue("La solicitud aceptada muestra el correo usado",device.hasObject(By.text(address)));
             assertNotNull("La persona debe poder corregir el correo",edit);edit.click();
             assertEquals(address,device.wait(Until.findObject(By.desc("Correo electrónico")),10000).getText());
         }
