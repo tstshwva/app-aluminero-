@@ -1,0 +1,21 @@
+# Recuperación de cuentas · 30 de noviembre de 2026
+
+Se reportó que no llega el correo de recuperación. La configuración real de Firebase tiene correo/contraseña habilitado, envío por el proveedor predeterminado y plantilla con enlace. Los endpoints de Cliente y Empresa aceptan solicitudes. Está activa la protección contra enumeración de correos: una respuesta 200 no acredita que exista una cuenta ni que haya llegado un mensaje.
+
+No se ha identificado el correo afectado ni se ha verificado una entrega a una bandeja real. No se afirma que ese incidente concreto esté resuelto por una prueba con una cuenta inexistente. No se envían mensajes de prueba a personas ni se modifican sus contraseñas.
+
+## Correcciones compartidas
+
+`packages/client/src/passwordRecovery.js` usa `sendPasswordResetEmail` oficial, normaliza y valida el correo y establece el idioma español. Evita duplicar pulsaciones simultáneas y limita reintentos inmediatos. Conserva respuestas que no revelan si una cuenta está registrada y explica errores de conexión, exceso de solicitudes y cuota.
+
+`RecoveryStatus.js` y `App.js` mantienen visible el correo al que se solicitó el enlace, ofrecen corregirlo, indican revisar Spam/Correo no deseado y explican cómo usar el enlace más reciente y volver al acceso. El correo escrito en login se conserva al abrir recuperación; no se conserva la contraseña. El reenvío tiene una espera visible y no se presenta la solicitud como confirmación de entrega.
+
+## Verificación
+
+Cuatro pruebas de lógica y dos de interfaz cubren validación, idioma, errores, privacidad, deduplicación, espera, corrección del correo y regreso al acceso. `tests/firebase/recovery.test.mjs` recorre con el SDK real la generación del enlace, comprobación del código, cambio de contraseña, rechazo de la anterior y rechazo de reutilizar el enlace. Se ejecutó contra Firebase Auth Emulator con dos cuentas efímeras del proyecto `demo-aluformix`, sin correos reales ni cambios de cuentas de producción.
+
+El archivo `firebase.auth.test.json` y el workflow `recovery.yml` pertenecen únicamente a las pruebas aisladas. Las apps no se conectan a ese emulador. Firebase sigue siendo quien envía el correo real; no se activa SMTP de terceros ni facturación. Se conserva la plantilla y la protección de privacidad de producción.
+
+Revisión a distribuir: **30 nov · 2**. Los resultados completos de pruebas y publicación se registran al finalizar. Para comprobar el incidente de una cuenta particular aún hace falta la dirección registrada, nunca su contraseña ni su enlace de recuperación.
+
+La consulta de métricas de cuota de producción no estuvo disponible (respuesta 500); no se concluye que la cuota esté agotada ni disponible. No se activaron servicios ni se cambió facturación. La prueba Android de esta revisión incluye solicitar recuperación con una dirección del dominio reservado inexistente `example.invalid`: verifica la respuesta neutra y la pantalla de corrección, sin crear usuarios ni entregar correos a personas.

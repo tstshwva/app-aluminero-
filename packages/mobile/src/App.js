@@ -6,6 +6,7 @@ import { withOfflineData } from "./offlineClient";
 import { withMaterialGuide } from "./materialGuide";
 import { useAppUpdates } from "./useAppUpdates";
 import { UpdateStatus } from "./UpdateStatus";
+import RecoveryStatus from "./RecoveryStatus";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -127,6 +128,7 @@ function AppContent({ audience }) {
     [message, setMessage] = useState(""),
     [issue, setIssue] = useState(null);
   const [values, setValues] = useState({}),
+    [recoveryRequest, setRecoveryRequest] = useState(null),
     [show, setShow] = useState(false);
   const working = useRef(false),
     mounted = useRef(true);
@@ -135,6 +137,7 @@ function AppContent({ audience }) {
     setIssue((previous) => (previous?.field === name ? null : previous));
   };
   function switchMode(next) {
+    setRecoveryRequest(null);
     setMode(next);
     setValues({});
     setShow(false);
@@ -275,11 +278,15 @@ function AppContent({ audience }) {
         switchMode("login");
         setMessage("Cuenta administradora creada. Inicia sesión.");
       } else if (mode === "forgot") {
-        await client.recovery(values.email ?? "");
-        switchMode(client.cloud ? "login" : "reset");
-        setMessage(
-          "Si la cuenta existe y el servicio está disponible, recibirás instrucciones por correo.",
-        );
+        const request = await client.recovery(values.email ?? "");
+        if (client.cloud) {
+          setRecoveryRequest(request);
+        } else {
+          switchMode("reset");
+          setMessage(
+            "Si la cuenta existe, recibirás instrucciones por correo.",
+          );
+        }
       } else if (mode === "reset") {
         await client.reset(values.token.trim(), password);
         switchMode("login");
@@ -441,94 +448,126 @@ function AppContent({ audience }) {
           ) : (
             <View style={styles.card}>
               <Text style={styles.title}>{title}</Text>
-              {mode === "register" &&
-                field("name", "Nombre completo", { maxLength: 120 })}
-              {mode === "register" &&
-                field("phone", "Teléfono", {
-                  keyboard: "phone-pad",
-                  maxLength: 25,
-                })}
-              {["login", "register", "setup", "forgot"].includes(mode) &&
-                field("email", "Correo electrónico", {
-                  keyboard: "email-address",
-                  maxLength: 254,
-                })}
-              {mode === "register" &&
-                audience === "empresa" &&
-                field("inviteCode", "Código de invitación de Empresa", {
-                  secret: true,
-                  maxLength: 32,
-                })}
-              {mode === "setup" &&
-                field("setupKey", "Código de activación de Empresa", {
-                  secret: true,
-                  maxLength: 256,
-                })}
-              {mode === "reset" &&
-                field("token", "Código de recuperación", {
-                  secret: true,
-                  maxLength: 64,
-                })}
-              {mode === "change" &&
-                field("currentPassword", "Contraseña actual", { secret: true })}
-              {mode !== "forgot" &&
-                field(
-                  "password",
-                  mode === "login" ? "Contraseña" : "Nueva contraseña",
-                  { secret: true },
-                )}
-              {["register", "setup", "reset", "change"].includes(mode) &&
-                field("confirmation", "Confirma la contraseña", {
-                  secret: true,
-                })}
-              {mode !== "forgot" &&
-                button(
-                  show ? "Ocultar contraseña" : "Mostrar contraseña",
-                  () => setShow(!show),
-                  true,
-                )}
-              {button(
-                mode === "forgot"
-                  ? "Enviar instrucciones"
-                  : mode === "register" || mode === "setup"
-                    ? "Crear cuenta"
-                    : mode === "login"
-                      ? "Iniciar sesión"
-                      : "Guardar contraseña",
-                submit,
+              {mode === "forgot" && recoveryRequest ? (
+                <RecoveryStatus
+                  request={recoveryRequest}
+                  busy={busy}
+                  onResend={submit}
+                  onEdit={() => {
+                    setValues({ email: recoveryRequest.email });
+                    setRecoveryRequest(null);
+                    setIssue(null);
+                  }}
+                  onLogin={() => {
+                    const email = recoveryRequest.email;
+                    switchMode("login");
+                    setValues({ email });
+                  }}
+                />
+              ) : (
+                <>
+                  {mode === "register" &&
+                    field("name", "Nombre completo", { maxLength: 120 })}
+                  {mode === "register" &&
+                    field("phone", "Teléfono", {
+                      keyboard: "phone-pad",
+                      maxLength: 25,
+                    })}
+                  {["login", "register", "setup", "forgot"].includes(mode) &&
+                    field("email", "Correo electrónico", {
+                      keyboard: "email-address",
+                      maxLength: 254,
+                    })}
+                  {mode === "register" &&
+                    audience === "empresa" &&
+                    field("inviteCode", "Código de invitación de Empresa", {
+                      secret: true,
+                      maxLength: 32,
+                    })}
+                  {mode === "setup" &&
+                    field("setupKey", "Código de activación de Empresa", {
+                      secret: true,
+                      maxLength: 256,
+                    })}
+                  {mode === "reset" &&
+                    field("token", "Código de recuperación", {
+                      secret: true,
+                      maxLength: 64,
+                    })}
+                  {mode === "change" &&
+                    field("currentPassword", "Contraseña actual", {
+                      secret: true,
+                    })}
+                  {mode !== "forgot" &&
+                    field(
+                      "password",
+                      mode === "login" ? "Contraseña" : "Nueva contraseña",
+                      { secret: true },
+                    )}
+                  {["register", "setup", "reset", "change"].includes(mode) &&
+                    field("confirmation", "Confirma la contraseña", {
+                      secret: true,
+                    })}
+                  {mode !== "forgot" &&
+                    button(
+                      show ? "Ocultar contraseña" : "Mostrar contraseña",
+                      () => setShow(!show),
+                      true,
+                    )}
+                  {button(
+                    mode === "forgot"
+                      ? "Enviar instrucciones"
+                      : mode === "register" || mode === "setup"
+                        ? "Crear cuenta"
+                        : mode === "login"
+                          ? "Iniciar sesión"
+                          : "Guardar contraseña",
+                    submit,
+                  )}
+                  {mode === "login" &&
+                    (audience === "cliente" || client.cloud) &&
+                    button(
+                      audience === "empresa"
+                        ? "Crear cuenta de Empresa"
+                        : "Crear cuenta de comprador",
+                      () => switchMode("register"),
+                      true,
+                    )}
+                  {mode === "login" &&
+                    audience === "empresa" &&
+                    !client.cloud &&
+                    button(
+                      "Crear primer administrador",
+                      () => switchMode("setup"),
+                      true,
+                    )}
+                  {mode === "login" &&
+                    button(
+                      "Olvidé mi contraseña",
+                      () => {
+                        const email = values.email ?? "";
+                        switchMode("forgot");
+                        setValues({ email });
+                      },
+                      true,
+                    )}
+                  {mode === "forgot" &&
+                    !client.cloud &&
+                    button(
+                      "Ya tengo un código",
+                      () => switchMode("reset"),
+                      true,
+                    )}
+                  {mode !== "login" &&
+                    button(
+                      mode === "change"
+                        ? "Volver a mi cuenta"
+                        : "Volver al acceso",
+                      () => switchMode("login"),
+                      true,
+                    )}
+                </>
               )}
-              {mode === "login" &&
-                (audience === "cliente" || client.cloud) &&
-                button(
-                  audience === "empresa"
-                    ? "Crear cuenta de Empresa"
-                    : "Crear cuenta de comprador",
-                  () => switchMode("register"),
-                  true,
-                )}
-              {mode === "login" &&
-                audience === "empresa" &&
-                !client.cloud &&
-                button(
-                  "Crear primer administrador",
-                  () => switchMode("setup"),
-                  true,
-                )}
-              {mode === "login" &&
-                button(
-                  "Olvidé mi contraseña",
-                  () => switchMode("forgot"),
-                  true,
-                )}
-              {mode === "forgot" &&
-                !client.cloud &&
-                button("Ya tengo un código", () => switchMode("reset"), true)}
-              {mode !== "login" &&
-                button(
-                  mode === "change" ? "Volver a mi cuenta" : "Volver al acceso",
-                  () => switchMode("login"),
-                  true,
-                )}
             </View>
           )}
           {busy && <ActivityIndicator size="large" color="#007bff" />}

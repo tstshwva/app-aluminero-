@@ -8,6 +8,7 @@ import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
+import androidx.test.uiautomator.Direction;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import java.util.regex.Pattern;
@@ -39,6 +40,27 @@ public class ProductionOtaTest {
         device.executeShellCommand("am force-stop "+app);
         InstrumentationRegistry.getInstrumentation().getTargetContext().startActivity(intent);
         assertTrue("La actualización debe persistir tras cerrar y abrir",device.wait(Until.hasObject(By.textContains(revision)),60000));
+        if (revision.equals("30 nov · 2")) {
+            // Dominio reservado inexistente: comprueba el formulario real y la
+            // respuesta neutra de Firebase, sin mensajes a personas ni cuentas nuevas.
+            UiObject2 forgot=device.findObject(By.text("Olvidé mi contraseña"));
+            if (forgot==null) {
+                UiObject2 scroll=device.findObject(By.scrollable(true));
+                if(scroll!=null)scroll.scroll(Direction.DOWN,0.8f);
+                forgot=device.wait(Until.findObject(By.text("Olvidé mi contraseña")),10000);
+            }
+            assertNotNull("Debe abrir recuperación",forgot);forgot.click();
+            UiObject2 email=device.wait(Until.findObject(By.desc("Correo electrónico")),10000);
+            assertNotNull("El correo se puede escribir",email);
+            String address="diagnostic-recovery-"+audience+"@example.invalid";
+            email.setText(address);
+            UiObject2 send=device.findObject(By.text("Enviar instrucciones"));
+            assertNotNull(send);send.click();
+            assertTrue("La solicitud aceptada muestra el correo usado",device.wait(Until.hasObject(By.text(address)),45000));
+            UiObject2 edit=device.wait(Until.findObject(By.text("Corregir correo")),10000);
+            assertNotNull("La persona debe poder corregir el correo",edit);edit.click();
+            assertEquals(address,device.wait(Until.findObject(By.desc("Correo electrónico")),10000).getText());
+        }
         System.out.println("OTA real "+revision+" aplicada y persistente en "+audience+"; sin cuentas ni pedidos.");
     }
 }

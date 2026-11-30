@@ -34,6 +34,7 @@ import {
 } from "firebase/firestore";
 
 import { profileFields } from "./profile.js";
+import { createPasswordRecovery } from "./passwordRecovery.js";
 
 const instances = new Map();
 const getDoc = (reference) =>
@@ -92,6 +93,7 @@ export function createFirebaseClient({
   }
 
   const { app, auth, db } = instances.get(name);
+  const recoverPassword = createPasswordRecovery(auth, sendPasswordResetEmail);
   const orders = collection(db, "pedidos");
   const products = collection(db, "catalogo");
   const company = audience === "empresa";
@@ -435,7 +437,7 @@ export function createFirebaseClient({
       return account(auth.currentUser);
     },
     logout: () => signOut(auth),
-    recovery: (email) => sendPasswordResetEmail(auth, email.trim()),
+    recovery: recoverPassword,
     async createOrder({
       requestKey,
       expectedOwnerUid,
